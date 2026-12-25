@@ -1,27 +1,25 @@
 # Validation status and evidence ledger
 
-Verified on 2026-10-31 in an isolated GitHub Actions Python 3.12 Linux environment.
-
-Evidence: [https://github.com/krlokbrera/aegislake/actions/runs/41215188019](https://github.com/krlokbrera/aegislake/actions/runs/41215188019)
+Release 0.2.0 verified in an isolated Python 3.12 Linux environment.
+Evidence: https://github.com/krlokbrera/aegislake/actions/runs/41227547021
 
 | Check | Observed result |
 | --- | --- |
-| Python regression and end-to-end tests | 32 passed |
-| Coverage | 87% of measured statements; CLI excluded |
+| Regression, HTTP isolation and scoring tests | 61 passed |
+| Python statement coverage | 90%; CLI excluded |
 | Ruff | Passed |
 | Dependency audit | No known vulnerabilities reported for the resolved environment |
-| Default synthetic demo | Completed; report and manifest archived |
-| Azure Bicep compilation | Passed without deployment |
-| Docker build | Passed |
-| Non-root container demo | Completed |
-| Python 3.11/3.12 CI matrix | See the PR checks for the latest head |
-| Real-data effectiveness | Not validated |
-| Azure student credit and live deployment | Not verified; no Azure resources created |
+| Fresh seed-7 example | Completed; native dashboard, Overview, MITRE and exports generated |
+| Bicep compilation | Passed without deploying |
+| Non-root Docker build and execution | Passed |
+| Python 3.11/3.12 permanent CI | Inspect final-source PR checks |
+| Browser validation and remaining visual checks | See FRONTEND_REVIEW_ES.md |
+| Real SIEM connection / live Azure deployment | Not performed |
 
-A separate CI run initially identified vulnerable preinstalled setuptools in the Python 3.11 runner. CI now creates a virtual environment and upgrades packaging tools before installing and auditing project dependencies.
+requirements-verified-py312-linux.txt records the resolved release environment. It is not a
+hash-locked production specification. requirements-verified-py311-windows.txt records local QA.
+The inspection bundle is synthetic and omits some files described by its complete-run manifest.
+Alert counts and ranking scores do not establish operational detection coverage. DeTT&CT scores
+remain an unassessed draft. See DASHBOARDS_ES.md and DETTCT_ES.md for scope and limits.
 
-The exact Python 3.12 reference environment is stored in requirements-verified-py312-linux.txt. This is an environment snapshot, not a hash-locked cross-platform dependency specification. Original project code is installed separately.
-
-The generated examples/demo report uses seed 7 fixed before evaluating the revised queue calibration, and contains synthetic data only. Its scores describe the simulator, not real-world effectiveness. The manifest refers to full run artifacts retained by CI or reproducible locally.
-
-Remaining review: authorized real-data backtesting, campaign-level metrics and uncertainty, a signed model/artifact registry, hash-locked production dependencies, and live Azure for Students access/cost verification.
+Test counts use the pytest summary; JUnit may also enumerate successful subtest entries.

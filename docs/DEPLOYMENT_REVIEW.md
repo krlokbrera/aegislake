@@ -1,13 +1,17 @@
-# Azure for Students live verification
+# Verify an existing student storage deployment
 
-This review adds a read-only verification script for an existing AegisLake deployment. It confirms the student offer, storage HTTPS/TLS settings, disabled Shared Key and anonymous Blob access, a private reports container, completed publication markers and optionally a successful Container Apps Job.
+This read-only check targets the optional report storage described in [AZURE.md](AZURE.md). The [Wazuh VM lab](AZURE_WAZUH_LAB_ES.md) has its own credit guard and service checks. Running the storage check cannot authorize a lab cycle.
 
-Run from an authenticated Azure CLI session after reviewing `docs/AZURE.md` and deploying to the intended student subscription:
+From a signed-in Azure CLI session with read access to the intended subscription and Blob data, run the following in PowerShell 7 from the repository root.
 
 ```powershell
-.\scripts\verify-azure.ps1 -SubscriptionId YOUR_STUDENT_SUBSCRIPTION -StorageName YOUR_STORAGE_NAME
+./scripts/verify-azure.ps1 -SubscriptionId $subscriptionId -StorageName $storageName
 ```
 
-Add `-CheckJob` only if the optional job was deployed and executed. The script makes no Azure writes, does not create resources or credentials, and does not verify the remaining credit balance. A completed publication marker is an integration signal, not independent verification of report content or model effectiveness.
+Set `-ResourceGroup` if the group differs from `rg-aegislake-student`. Use `-CheckJob` only for deployments that include the optional job. It checks for a successful execution in the returned history. A failure to read configuration or find a marker stops the script.
 
-Pending live evidence: active student balance, quota and region, reviewed what-if, deployment result, anonymous access denial, successful authorized report read, optional job execution and observed costs. This PR remains a draft until those checks are recorded from the intended account.
+The result covers the subscription offer, account access settings, HTTPS, TLS, the reports container and the number of matching marker names. It never downloads report contents. A marker alone cannot establish that the reports are complete, readable or accurate.
+
+Record live acceptance separately with the operator. Check available credit, region and quota, review the deployment plan and result, confirm anonymous access denial and read a report with an authorized identity. Record any job execution, costs and cleanup privately. Keep subscription identifiers, reports and access details out of Git.
+
+To run the offline checks, use `python -m pytest -q tests/test_azure_verifier.py` with PowerShell 7 on PATH. The tests replace Azure CLI with in-memory responses and never contact Azure.

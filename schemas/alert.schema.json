@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AegisLake BI alert v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "run_id",
+    "alert_id",
+    "window_utc",
+    "severity",
+    "rule_id",
+    "score",
+    "techniques",
+    "synthetic_reference",
+    "decision"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1"
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^(ops|score)-[a-f0-9]{20}$"
+    },
+    "alert_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{24}$"
+    },
+    "window_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "severity": {
+      "enum": [
+        "critical",
+        "high",
+        "medium",
+        "review"
+      ]
+    },
+    "rule_id": {
+      "enum": [
+        "AUTH-01",
+        "AUTH-02",
+        "AUTH-03",
+        "MODEL"
+      ]
+    },
+    "score": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "techniques": {
+      "type": "string",
+      "pattern": "^(T[0-9]{4}(\\.[0-9]{3})?(\\|T[0-9]{4}(\\.[0-9]{3})?)*)?$"
+    },
+    "synthetic_reference": {
+      "type": "boolean"
+    },
+    "decision": {
+      "enum": [
+        "pending",
+        "true_positive",
+        "false_positive",
+        "needs_context"
+      ]
+    }
+  }
+}

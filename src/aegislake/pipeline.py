@@ -24,14 +24,14 @@ def run(
 ) -> Path:
     if capacity < 1:
         raise ValueError("capacity must be positive")
+    from aegislake.scoring import REFERENCE_PACKAGES, verify_run
+
     config = {"train_days": train_days, "validation_days": validation_days,
               "capacity": capacity, "seed": seed, "synthetic": synthetic, "version": __version__}
     input_hash = file_sha256(source)
     identifier = hashlib.sha256((input_hash + json.dumps(config, sort_keys=True)).encode()).hexdigest()[:20]
     final = output / identifier
     if final.exists():
-        from aegislake.scoring import verify_run
-
         manifest = verify_run(final)
         if manifest["input_sha256"] != input_hash:
             raise ValueError("run manifest mismatch")
@@ -39,7 +39,7 @@ def run(
     output.mkdir(parents=True, exist_ok=True)
     staging = output / (identifier + ".partial")
     # Fail on overlapping run instead of concurrent writes or clobbering a failed checkpoint.
-    staging.mkdir(exist_ok=False)
+    staging.mkdir(mode=0o700, exist_ok=False)
     try:
         events, quality = ingest(source, staging)
         if file_sha256(staging / "bronze" / "events.jsonl") != input_hash:
@@ -92,6 +92,7 @@ def run(
                 "validation_first_window": validation["window_start"].min().isoformat(),
                 "validation_last_window_end": validation["window_end"].max().isoformat(),
                 "test_first_window": test["window_start"].min().isoformat(),
+                "test_last_window_end": test["window_end"].max().isoformat(),
             },
         }
         render_report(staging, report, alerts)
@@ -99,7 +100,7 @@ def run(
             "run_id": identifier, "input_sha256": input_hash, "config": config,
             "created_at": datetime.now(timezone.utc).isoformat(), "python": platform.python_version(),
             "packages": {name: importlib.metadata.version(name) for name in
-                         ("duckdb", "numpy", "pandas", "pyarrow", "scikit-learn")},
+                         sorted(REFERENCE_PACKAGES)},
             "artifacts": {
                 path.relative_to(staging).as_posix(): file_sha256(path)
                 for path in sorted(staging.rglob("*")) if path.is_file()

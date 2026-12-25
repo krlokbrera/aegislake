@@ -1,6 +1,6 @@
 param(
-    [Parameter(Mandatory=$true)][string]$SubscriptionId,
-    [Parameter(Mandatory=$true)][string]$StorageName,
+    [Parameter(Mandatory=$true)][guid]$SubscriptionId,
+    [Parameter(Mandatory=$true)][ValidatePattern('^[a-z0-9]{3,24}$')][string]$StorageName,
     [string]$ResourceGroup = "rg-aegislake-student",
     [switch]$CheckJob
 )
@@ -23,21 +23,22 @@ if ($offer.subscriptionPolicies.quotaId -notmatch "(?i)student") {
     throw "Student offer not confirmed; this script does not change subscription offers."
 }
 $storage = Get-AzJson storage account show --subscription $SubscriptionId --resource-group $ResourceGroup --name $StorageName --output json
-if ($storage.allowBlobPublicAccess -ne $false -or $storage.allowSharedKeyAccess -ne $false) {
+if ($storage.allowBlobPublicAccess -isnot [bool] -or $storage.allowBlobPublicAccess -or
+    $storage.allowSharedKeyAccess -isnot [bool] -or $storage.allowSharedKeyAccess) {
     throw "Anonymous Blob access and Shared Key access must both be disabled."
 }
-if ($storage.minimumTlsVersion -ne "TLS1_2" -or $storage.enableHttpsTrafficOnly -ne $true) {
+if ($storage.minimumTlsVersion -ne "TLS1_2" -or $storage.enableHttpsTrafficOnly -isnot [bool] -or !$storage.enableHttpsTrafficOnly) {
     throw "Expected HTTPS-only storage with TLS 1.2 minimum."
 }
-$container = Get-AzJson storage container show --account-name $StorageName --name reports --auth-mode login --output json
+$container = Get-AzJson storage container show --subscription $SubscriptionId --account-name $StorageName --name reports --auth-mode login --output json
 if ($null -eq $container.properties) { throw "Container properties could not be verified." }
 $access = [string]$container.properties.publicAccess
 if ($access -and $access -notin @("None", "off")) {
     throw "The reports container must be private."
 }
-$blobs = @(Get-AzJson storage blob list --account-name $StorageName --container-name reports --auth-mode login --output json)
-$markers = @($blobs | Where-Object { $_.name -like "*/publication.json" })
-if ($markers.Count -eq 0) { throw "No completed synthetic publication found; publish and verify a run first." }
+$blobs = @(Get-AzJson storage blob list --subscription $SubscriptionId --num-results "*" --account-name $StorageName --container-name reports --auth-mode login --output json)
+$markers = @($blobs | Where-Object { $_.name -cmatch '^[0-9a-f]{20}/publication\.json$' })
+if ($markers.Count -eq 0) { throw "No publication marker found for a synthetic run." }
 
 $jobVerified = $null
 if ($CheckJob) {
@@ -52,7 +53,8 @@ if ($CheckJob) {
     sharedKeyDisabled = $true
     publicBlobAccessDisabled = $true
     privateContainerRead = $true
-    completedPublications = $markers.Count
+    reportContentVerified = $false
+    publicationMarkers = $markers.Count
     optionalJobSucceeded = $jobVerified
     creditBalanceVerified = $false
     note = "Read-only configuration checks. Confirm remaining student credit separately in the portal."

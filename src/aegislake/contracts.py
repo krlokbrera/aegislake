@@ -11,6 +11,27 @@ OPTIONAL = {"label", "scenario"}
 MAX_FIELD_LENGTH = 200
 
 
+def _unique_fields(fields):
+    result = {}
+    for key, value in fields:
+        if key in result:
+            raise ValueError("duplicate JSON field")
+        result[key] = value
+    return result
+
+
+def _invalid_constant(_):
+    raise ValueError("nonfinite JSON value")
+
+
+def strict_json(value):
+    """Reject ambiguous objects and keep parser details out of operational errors."""
+    try:
+        return json.loads(value, object_pairs_hook=_unique_fields, parse_constant=_invalid_constant)
+    except (ValueError, RecursionError):
+        raise ValueError("invalid or ambiguous JSON") from None
+
+
 def canonical_event(value: object) -> dict:
     if not isinstance(value, dict):
         raise ValueError("event must be an object")
@@ -32,8 +53,8 @@ def canonical_event(value: object) -> dict:
         raise ValueError("timestamp must be ISO 8601 text")
     try:
         stamp = datetime.fromisoformat(result["timestamp"].replace("Z", "+00:00"))
-    except ValueError as exc:
-        raise ValueError("invalid timestamp") from exc
+    except ValueError:
+        raise ValueError("invalid timestamp") from None
     if stamp.tzinfo is None:
         raise ValueError("timestamp must include timezone")
     if not 1970 <= stamp.year <= 2100:

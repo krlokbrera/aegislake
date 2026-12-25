@@ -1,0 +1,6 @@
+{"engine": "rc2", "rep": 1, "total": 4.954826738000065}
+{"engine": "pandas", "rep": 1, "total": 2.8195078709998143}
+{"engine": "pandas", "rep": 2, "total": 2.082871205999936}
+{"engine": "rc2", "rep": 2, "total": 4.6912944150001294}
+{"engine": "rc2", "rep": 3, "total": 4.723916746000214}
+{"engine": "pandas", "rep": 3, "total": 2.3424916709998342}
