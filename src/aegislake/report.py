@@ -39,6 +39,8 @@ def shell(report: dict, page: str, title: str, body: str, *, extra_style: str = 
                                       ("mitre", "mitre.html", "⌘", "MITRE ATT&CK"))
     )
     mode = "Synthetic demo" if report.get("config", {}).get("synthetic") else "Offline evaluation"
+    if report.get("operational") and not report["config"].get("synthetic"):
+        mode = "Unlabeled batch"
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; {'connect-src &#39;self&#39;;' if allow_api else ''} base-uri 'none'; form-action 'none'">
@@ -110,7 +112,7 @@ data-score="{score:.12f}" data-time="{esc(stamp)}">
 <details><summary><span class="identity"><span class="avatar" aria-hidden="true">ID</span>
 <span><strong>{esc(alert['user'])}</strong><small>{esc(stamp[:10])} / {esc(stamp[11:16])} UTC</small></span></span>
 <span class="score"><span class="score-track"><span style="width:{min(1, max(0, score))*100:.2f}%"></span></span>
-<b>{score:.3f}</b></span><span class="review-state">Needs review</span><span class="open-label">Inspect ↗</span></summary>
+<b>{score:.3f}</b></span><span class="review-state">{esc(alert.get('severity', 'Needs review'))}</span><span class="open-label">Inspect ↗</span></summary>
 <div class="evidence"><div><span class="eyebrow">OBSERVED SIGNALS</span><ul>{reasons}</ul></div>
 <div><span class="eyebrow">ANALYST NEXT STEPS</span><ul>{steps}</ul>
 <p>Validate context before escalation. Ranking scores are not probabilities.</p></div>
@@ -121,6 +123,19 @@ data-score="{score:.12f}" data-time="{esc(stamp)}">
 
 
 def overview(report: dict, alerts: list[dict]) -> str:
+    if report.get("operational"):
+        critical = sum(a.get("severity") == "critical" for a in alerts)
+        quality = report["quality"]
+        cards = (metric("Critical", critical, "Immediate human review", "accent")
+                 + metric("Alert windows", len(alerts), "All priorities")
+                 + metric("Accepted events", quality["accepted"], "After deduplication")
+                 + metric("Rejected lines", quality["rejected"], "Check data quality"))
+        return (f'<div class="page-heading"><div><div class="eyebrow">IDENTITY OPERATIONS</div>'
+                f'<h1>Batch overview</h1><p>{esc(report["data_notice"])}</p></div>'
+                '<a class="button primary" href="dashboard.html">Investigate alerts ↗</a></div>'
+                f'<section class="metrics">{cards}</section><section id="queue" class="panel">'
+                '<h2>Alert evidence</h2>' + alert_rows(sorted(alerts, key=lambda a: a.get("severity") != "critical"))
+                + '</section>')
     if report["champion"] not in report["test"]:
         return ('<div class="page-heading"><div><div class="eyebrow">OFFLINE EVALUATION</div>'
                 '<h1>Incomplete evaluation.</h1></div></div><div class="notice"><p>'
@@ -251,9 +266,12 @@ def render_report(run_dir: Path, report: dict, alerts: list[dict], *, kind: str 
     from aegislake.dashboard import write_dashboard
 
     write_attack_exports(run_dir, report, alerts)
+    matrix = mitre(report, alerts)
+    if report.get("operational"):
+        matrix = matrix.replace("report.html?technique=", "dashboard.html?technique=")
     (run_dir / "report.html").write_text(shell(report, "overview", "Threat overview", overview(report, alerts)),
                                          encoding="utf-8")
-    (run_dir / "mitre.html").write_text(shell(report, "mitre", "MITRE ATT&CK", mitre(report, alerts)),
+    (run_dir / "mitre.html").write_text(shell(report, "mitre", "MITRE ATT&CK", matrix),
                                         encoding="utf-8")
     (run_dir / "report.json").write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
     write_dashboard(run_dir, report, alerts, kind=kind)

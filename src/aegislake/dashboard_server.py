@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 import hashlib
 import html
 import json
 import re
+import sqlite3
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
+from aegislake.contracts import strict_json
+from aegislake.lake import file_sha256
 from aegislake.dashboard import MAX_BYTES, dashboard_page, read_snapshot
 
 
@@ -23,6 +27,27 @@ def navigation(text: str, key: str) -> str:
 
     return re.sub(r'href="((?:report\.html|mitre\.html|dashboard\.html|attack-mapping\.json|dettect-techniques\.yaml)(?:[?#][^\"]*)?)"',
                   rewrite, text)
+
+
+def _verified_dashboard(directory):
+    scoring = directory / "scoring.json"
+    evaluation = directory / "manifest.json"
+    if scoring.exists():
+        from aegislake.operations import verify_batch
+
+        if evaluation.exists():
+            raise ValueError("ambiguous batch")
+        return verify_batch(directory)[0]
+    if evaluation.is_symlink():
+        raise ValueError("invalid marker")
+    manifest = strict_json(evaluation.read_bytes())
+    path = directory / "dashboard.json"
+    if manifest["artifacts"]["dashboard.json"] != file_sha256(path):
+        raise ValueError("dashboard integrity check failed")
+    data = read_snapshot(path)
+    if data["run"]["run_id"] != manifest["run_id"] or data["run"]["kind"] != "evaluation":
+        raise ValueError("unexpected dashboard")
+    return data
 
 
 def catalog(root: Path) -> list[dict]:
@@ -43,11 +68,11 @@ def catalog(root: Path) -> list[dict]:
         if not path.is_file() or path.is_symlink():
             continue
         try:
-            data = read_snapshot(path)
+            data = _verified_dashboard(directory)
             entries.append({"key": hashlib.sha256(directory.name.encode()).hexdigest()[:20],
                             "path": directory, "modified": path.stat().st_mtime_ns,
                             "run": data["run"], "alerts": len(data["alerts"])})
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
             continue
     return sorted(entries, key=lambda item: (item["modified"], item["key"]), reverse=True)
 
@@ -70,6 +95,7 @@ def create_server(root: Path, port: int = 8767) -> ThreadingHTTPServer:
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
             self.send_header("X-Frame-Options", "DENY")
             self.end_headers()
             self.wfile.write(body)
@@ -85,7 +111,11 @@ def create_server(root: Path, port: int = 8767) -> ThreadingHTTPServer:
             ):
                 self.error_json(403, "local origin required")
                 return
-            route = urlsplit(self.path)
+            try:
+                route = urlsplit(self.path)
+            except ValueError:
+                self.error_json(400, "invalid path")
+                return
             if route.path in ("/", "/dashboard.html"):
                 self.respond(200, dashboard_page(api=True).encode(), "text/html")
                 return
@@ -99,8 +129,18 @@ def create_server(root: Path, port: int = 8767) -> ThreadingHTTPServer:
             selected = next((item for item in entries if item["key"] == requested), None)
             if match and selected:
                 try:
-                    data = read_snapshot(selected["path"] / "dashboard.json")
-                except (OSError, ValueError):
+                    data = _verified_dashboard(selected["path"])
+                    from aegislake.delivery import decisions, notices
+
+                    reviews = decisions(selected["path"])
+                    receipt = notices(selected["path"], data["run"]["run_id"])
+                    for row in data["alerts"]:
+                        if row["alert_id"] in receipt:
+                            row["notice"] = receipt[row["alert_id"]]
+                        decision = reviews.get(row["alert_id"], "pending")
+                        if decision in {"pending", "true_positive", "false_positive", "needs_context"}:
+                            row["decision"] = decision
+                except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, sqlite3.Error):
                     self.error_json(404, "dashboard batch unavailable")
                     return
                 self.respond(200, json.dumps(data, allow_nan=False).encode())
@@ -111,7 +151,20 @@ def create_server(root: Path, port: int = 8767) -> ThreadingHTTPServer:
                 if path.is_file() and not path.is_symlink() and path.stat().st_size <= MAX_BYTES:
                     mime = "text/html" if path.suffix == ".html" else (
                         "application/yaml" if path.suffix == ".yaml" else "application/json")
-                    content = path.read_bytes()
+                    try:
+                        marker = selected["path"] / "scoring.json"
+                        if not marker.exists():
+                            marker = selected["path"] / "manifest.json"
+                        if marker.is_symlink():
+                            raise ValueError("invalid marker")
+                        expected = strict_json(marker.read_bytes())["artifacts"][path.name]
+                        content = path.read_bytes()
+                        if hashlib.sha256(content).hexdigest() != expected:
+                            raise ValueError("resource integrity check failed")
+                        content.decode("utf-8")
+                    except (OSError, ValueError, KeyError, TypeError):
+                        self.error_json(404, "dashboard resource unavailable")
+                        return
                     if path.suffix == ".html":
                         # Keep navigation inside this selected batch, including downloadable mapping files.
                         content = navigation(content.decode("utf-8"), selected["key"]).encode()
@@ -126,7 +179,5 @@ def serve(root: Path, port: int = 8767) -> None:
     with create_server(root, port) as server:
         print(f"AegisLake dashboard: http://127.0.0.1:{server.server_port}/dashboard.html", flush=True)
         print("Local read-only batch explorer. Stop with Ctrl+C.", flush=True)
-        try:
+        with suppress(KeyboardInterrupt):
             server.serve_forever()
-        except KeyboardInterrupt:
-            pass

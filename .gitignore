@@ -25,3 +25,10 @@ runs/
 *.tfstate*
 .azure/
 infra/main.json
+inbox/
+.processed/
+*.partial/
+*.sqlite*
+
+# Local native benchmark build
+benchmarks/engines/windows.so

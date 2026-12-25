@@ -6,12 +6,18 @@ import argparse
 import os
 from pathlib import Path
 
-from aegislake.pipeline import run
 from aegislake.review import record_review
-from aegislake.synthetic import generate
 
 
 def main() -> None:
+    previous = os.umask(0o077)
+    try:
+        _main()
+    finally:
+        os.umask(previous)
+
+
+def _main() -> None:
     parser = argparse.ArgumentParser(prog="aegislake")
     commands = parser.add_subparsers(dest="command", required=True)
     demo = commands.add_parser("demo", help="Generate synthetic data and run the benchmark")
@@ -47,9 +53,18 @@ def main() -> None:
     web = commands.add_parser("serve", help="Explore completed batches in a local interactive dashboard")
     web.add_argument("--runs", type=Path, default=Path("runs"))
     web.add_argument("--port", type=int, default=8767)
+    from aegislake import ops_cli
+
+    ops_cli.register(commands)
     args = parser.parse_args()
+    if args.command in {"detect", "dispatch", "watch"}:
+        return ops_cli.execute(args, parser)
     if args.command in {"demo", "run"}:
+        from aegislake.pipeline import run
+
         if args.command == "demo":
+            from aegislake.synthetic import generate
+
             source = args.output / "inputs" / f"demo-{args.days}-{args.users}-{args.seed}.jsonl"
             generate(source, days=args.days, users=args.users, seed=args.seed)
         else:
@@ -58,7 +73,16 @@ def main() -> None:
                           capacity=args.capacity, seed=getattr(args, "seed", 42), synthetic=args.command == "demo")
         print(destination.resolve())
     elif args.command == "review":
+        refresh_bi = (args.run / "scoring.json").is_file() and (args.run / "bi").is_dir()
+        if refresh_bi:
+            from aegislake.operations import verify_batch
+
+            verify_batch(args.run)
         record_review(args.run, args.alert_id, args.decision, args.reviewer, args.note)
+        if refresh_bi:
+            from aegislake.delivery import export_bi
+
+            export_bi(args.run)
         print("Review recorded locally")
     elif args.command == "adapt-entra":
         from aegislake.adapters import adapt_entra
@@ -70,7 +94,8 @@ def main() -> None:
     elif args.command == "score":
         from aegislake.scoring import score
 
-        print(score(args.reference, args.input, args.output, allow_domain_shift=args.allow_domain_shift).resolve())
+        batch = score(args.reference, args.input, args.output, allow_domain_shift=args.allow_domain_shift)
+        print(batch.resolve())
     elif args.command == "publish":
         from aegislake.azure import publish
 

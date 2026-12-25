@@ -1,3 +1,3 @@
 """AegisLake: batch identity threat analytics for human-led investigation."""
 
-__version__ = "0.2.1"
+__version__ = "0.3.0rc3"
