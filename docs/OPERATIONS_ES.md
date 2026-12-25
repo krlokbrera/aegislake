@@ -1,4 +1,4 @@
-# AegisLake 0.3.0rc2 · De los eventos a la revisión humana
+# AegisLake 0.3.0rc3 · De los eventos a la revisión humana
 
 Esta candidata con licencia MIT procesa lotes locales de autenticación. Permite probar el flujo sin cuenta de nube, permisos nuevos ni destinos de pago. La interfaz está en inglés. El piloto requiere validar los conectores con los receptores elegidos y calibrar las reglas sobre datos autorizados.
 
@@ -93,9 +93,11 @@ Puedes elegir entre `needs_context`, `true_positive` o `false_positive`. La últ
 - Una carpeta `.partial` queda fuera del catálogo. Presérvala y diagnostica la entrada antes de reintentar en un espacio limpio sin envíos. El comando `dispatch` sin `--send` regenera BI de un lote completo. Las huellas detectan alteraciones accidentales y requieren un directorio de confianza.
 - Archiva las entradas procesadas mediante la política privada del operador. El servicio no borra archivos. Usa almacenamiento cifrado, permisos restrictivos y copias protegidas. El procesamiento es local y en memoria. Cada panel admite hasta 20 000 alertas y 20 MiB de JSON.
 
-## Actualizar desde la primera candidata
+## Actualizar desde RC1 o RC2
 
-Conserva la instalación anterior y sus archivos privados. Usa una bandeja vacía y una raíz separada para la nueva versión. No vuelvas a colocar los lotes históricos en una bandeja con envíos habilitados. La segunda candidata verifica las huellas de los informes y la procedencia de la referencia. Los lotes operativos anteriores carecen de estas comprobaciones y requieren su lector original. No edites sus marcadores. Las referencias de evaluación para `score` deben coincidir en versión y dependencias.
+RC3 agrupa los cálculos de las reglas y aplaza las importaciones de entrenamiento. La versión interviene en la identidad del lote. Un fichero de RC2 puede generar otro identificador en RC3. Mantén separados los recibos y evita reenviar el histórico. Consulta el [análisis de escalabilidad](ESCALABILIDAD.md) antes de aumentar la carga.
+
+Conserva la instalación anterior y sus archivos privados. Usa una bandeja vacía y una raíz separada para la nueva versión. No vuelvas a colocar los lotes históricos en una bandeja con envíos habilitados. Desde RC2, el lector verifica las huellas de los informes y la procedencia de la referencia. Los lotes de RC1 carecen de estas comprobaciones y requieren su lector original. No edites sus marcadores. Las referencias de evaluación para `score` deben coincidir en versión y dependencias.
 
 Si se interrumpe una entrega, el panel muestra `partial` cuando alguno de los canales de operador aceptó el mensaje y otro sigue sin confirmar. `failed` indica que ningún canal solicitado consta como aceptado. Revisa los destinos y reintenta con `dispatch`. Un envío sin respuesta puede haber llegado al receptor. Comprueba el identificador de alerta antes de escalar otra vez.
 

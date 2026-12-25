@@ -1,10 +1,10 @@
 # AegisLake
 
-**0.3.0rc2 · MIT · Python 3.11–3.13**
+**0.3.0rc3 · MIT · Python 3.11–3.13**
 
 Turn identity events into a triage queue, investigate suspicious sign-ins and send critical findings to a human. AegisLake works locally with closed batches. It includes a reproducible ML benchmark and a separate rules engine that works without labels or model training.
 
-[Guía de operación e integraciones en español](docs/OPERATIONS_ES.md) · [BI contract](schemas/alert.schema.json) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+[Escalabilidad y capacidad](docs/ESCALABILIDAD.md) · [Guía de operación e integraciones en español](docs/OPERATIONS_ES.md) · [BI contract](schemas/alert.schema.json) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 ## Try the offline demo
 
@@ -27,6 +27,10 @@ Open [the local dashboard](http://127.0.0.1:8767/dashboard.html), select **Criti
 | Recover | `dispatch` retries missing deliveries and refreshes BI. Preserve the local receipt database |
 
 **Pilot limits.** Each file must contain complete UTC windows. Delivery requires explicit configuration and supports retries. A successful response only indicates receiver acceptance. Validate with an authorized staging destination before enabling notifications. Production detection quality is unmeasured. Accounts and endpoints are never modified by detection.
+
+## Batch performance
+
+The [scalability study](docs/ESCALABILIDAD.md) covers 45 synthetic batches and 4.75 million events. On a shared Linux host, the low-alert workload processed 480,000 events in a median of 10.20 s with a peak of 880 MiB per process. At 120,000 events, raising the alert count from 1,000 to 20,000 nearly doubled latency. Both the 20,000-alert and 20 MiB dashboard limits apply. See the [reproduction guide](benchmarks/README.md) and [raw measurements](benchmarks/results/scale.jsonl).
 
 ## Interactive SOC dashboards
 

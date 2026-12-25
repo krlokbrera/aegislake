@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aegislake"
-version = "0.3.0rc2"
+version = "0.3.0rc3"
 description = "Identity threat detection, SOC dashboards, SIEM delivery and BI exports"
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
