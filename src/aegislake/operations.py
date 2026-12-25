@@ -46,22 +46,29 @@ def adapt_splunk(source, destination, key):
             output.write(json.dumps(event) + "\n")
 
 
+def _window_counts(events):
+    """Aggregate once per context, then once per identity and UTC window."""
+    # Narrow projection avoids copying the rest of the lake columns for each group.
+    frame = events[["user", "source", "destination", "timestamp", "success"]].copy()
+    frame["bucket"] = frame.timestamp.dt.floor("15min")
+    keys = ["user", "bucket", "source", "destination"]
+    frame["last"] = frame.timestamp.where(frame.success)
+    last = frame.groupby(keys, sort=False, observed=True)["last"].transform("max")
+    frame["failed"] = ~frame.success
+    frame["before"] = frame.failed & (frame.timestamp < last)
+    sequences = frame.groupby(keys, sort=False, observed=True, as_index=False)[["failed", "before"]].sum()
+    windows = sequences.groupby(["user", "bucket"], sort=False, observed=True, as_index=False).agg(
+        peak=("failed", "max"), recovered=("before", "max"), destinations=("destination", "nunique")
+    )
+    return windows.itertuples(index=False, name=None)
+
+
 def signals(events, minimum=5):
     """Require a strictly later success on the same source, destination and identity."""
     if type(minimum) is not int or minimum < 2:
         raise ValueError("minimum failures must be at least two")
-    frame = events.assign(bucket=events.timestamp.dt.floor("15min"))
     result = {}
-    for (user, stamp), group in frame.groupby(["user", "bucket"], sort=False):
-        peak = 0
-        recovered = 0
-        for _, seq in group.groupby(["source", "destination"], sort=False):
-            failed = seq.loc[~seq.success, "timestamp"]
-            peak = max(peak, len(failed))
-            if len(failed) >= minimum and seq.success.any():
-                last = seq.loc[seq.success, "timestamp"].max()
-                recovered = max(recovered, int((failed < last).sum()))
-        destinations = group.destination.nunique()
+    for user, stamp, peak, recovered, destinations in _window_counts(events):
         if recovered >= minimum:
             level, rule = "critical", "AUTH-01"
             reason = f"{recovered} failures followed by success from the same source to the same destination."
