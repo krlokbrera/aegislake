@@ -47,7 +47,12 @@ def normalize_alerts(alerts: object) -> list[dict]:
         reasons = row.get("reasons", [])
         if not isinstance(reasons, list) or len(reasons) > 100:
             raise ValueError("invalid dashboard reasons")
-        result.append({"alert_id": identifier, "user": _text(row.get("user"), "identity"),
+        level = row.get("severity", "review")
+        rule = row.get("rule_id", "MODEL")
+        if (level, rule) not in {("critical","AUTH-01"), ("high","AUTH-02"),
+                                  ("medium","AUTH-03"), ("review","MODEL")}:
+            raise ValueError("invalid severity or detection rule")
+        result.append({"severity": level, "rule_id": rule, "alert_id": identifier, "user": _text(row.get("user"), "identity"),
                        "window_start": stamp.astimezone(timezone.utc).isoformat(), "score": float(value),
                        "model": _text(row.get("model", "unspecified"), "model", 128),
                        "attack_hypotheses": techniques,
@@ -66,7 +71,8 @@ def snapshot(report: dict, alerts: list[dict], *, kind: str = "evaluation") -> d
         benchmark = {key: metrics.get(key) for key in ("precision", "recall", "average_precision", "f1")}
     return {"schema": SCHEMA,
             "run": {"run_id": _text(report.get("run_id"), "run ID"), "kind": kind,
-                    "data_kind": ("unlabeled" if kind == "scoring" else
+                    "data_kind": ("synthetic" if report.get("operational") and report["config"].get("synthetic")
+                                  else "unlabeled" if kind == "scoring" else
                                   "synthetic" if report.get("config", {}).get("synthetic") is True else "labeled"),
                     "data_notice": str(report.get("data_notice", "Offline batch; collection scope unverified.")),
                     "model": str(report.get("champion", "unspecified")),
@@ -94,14 +100,19 @@ def dashboard_page(data: dict | None = None, *, api: bool = False) -> str:
 
 def write_dashboard(run_dir: Path, report: dict, alerts: list[dict], *, kind: str = "evaluation") -> None:
     data = snapshot(report, alerts, kind=kind)
-    (run_dir / "dashboard.json").write_text(json.dumps(data, indent=2, allow_nan=False), encoding="utf-8")
+    encoded = json.dumps(data, indent=2, allow_nan=False)
+    if len(encoded.encode()) > MAX_BYTES:
+        raise ValueError("Dashboard exceeds 20 MiB. Split input at UTC window boundaries.")
+    (run_dir / "dashboard.json").write_text(encoded, encoding="utf-8")
     (run_dir / "dashboard.html").write_text(dashboard_page(data), encoding="utf-8")
 
 
 def read_snapshot(path: Path) -> dict:
     if path.stat().st_size > MAX_BYTES:
         raise ValueError("dashboard file exceeds 20 MiB")
-    data = json.loads(path.read_text(encoding="utf-8"))
+    from aegislake.contracts import strict_json
+
+    data = strict_json(path.read_bytes())
     if not isinstance(data, dict) or data.get("schema") != SCHEMA or not isinstance(data.get("run"), dict):
         raise ValueError("unsupported dashboard schema")
     run = data["run"]

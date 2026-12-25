@@ -20,10 +20,16 @@ def record_review(run_dir: Path, identifier: str, decision: str, reviewer: str, 
         raise ValueError("invalid review decision")
     if not reviewer.strip() or len(reviewer) > 80 or len(note) > 2000:
         raise ValueError("reviewer required; use an alias and short nonsensitive note")
+    if any(p.is_symlink() for p in (run_dir, run_dir / "gold", run_dir / "gold/alerts.json")):
+        raise ValueError("invalid review path")
     alerts = json.loads((run_dir / "gold" / "alerts.json").read_text(encoding="utf-8"))
     if identifier not in {item["alert_id"] for item in alerts}:
         raise ValueError("unknown alert_id")
-    connection = sqlite3.connect(run_dir / "reviews.sqlite")
+    ledger = run_dir / "reviews.sqlite"
+    if ledger.is_symlink():
+        raise ValueError("invalid review ledger")
+    ledger.touch(mode=0o600, exist_ok=True)
+    connection = sqlite3.connect(ledger)
     try:
         connection.execute(
             """CREATE TABLE IF NOT EXISTS reviews

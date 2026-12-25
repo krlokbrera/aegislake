@@ -1,5 +1,7 @@
 # Dashboards nativos dentro de AegisLake
 
+La [guía de operación de 0.3](OPERATIONS_ES.md) cubre el filtro de prioridad, la entrega de críticas, las decisiones humanas y las exportaciones BI. Los ejemplos de versiones anteriores se conservan para reproducir sus evaluaciones.
+
 La sección **Dashboards** calcula gráficos interactivos sobre las ventanas de alerta de una ejecución.
 Comparte la navegación con Overview y MITRE ATT&CK; no incrusta capturas, iframes, Power BI o Grafana.
 No requiere CDN, licencia de BI, API key ni servicios cloud adicionales.

@@ -8,7 +8,8 @@ from pathlib import Path
 import re
 
 from aegislake.adapters import pseudonym
-from aegislake.contracts import canonical_event
+from aegislake.lake import private_text
+from aegislake.contracts import strict_json, canonical_event
 
 PATTERNS = [
     (True, re.compile(r"\bAccepted (?:publickey|password|keyboard-interactive(?:/pam)?) for (\S+) from (\S+) port (\d+)")),
@@ -73,7 +74,7 @@ def adapt_alerts(source: Path, destination: Path, key: bytes) -> dict:
             try:
                 if len(line) > 1_000_000:
                     raise ValueError("oversize log record")
-                event = auth_event(json.loads(line), key)
+                event = auth_event(strict_json(line), key)
             except (ValueError, TypeError, KeyError):
                 stats["malformed"] += 1
                 continue
@@ -85,10 +86,10 @@ def adapt_alerts(source: Path, destination: Path, key: bytes) -> dict:
                 events[event["event_id"]] = event
     stats["auth_events"] = len(events)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with destination.open("x", encoding="utf-8") as handle:
+    with private_text(destination) as handle:
         for event in sorted(events.values(), key=lambda value:value["timestamp"]):
             handle.write(json.dumps(event, sort_keys=True) + "\n")
-    with quality.open("x", encoding="utf-8") as handle:
+    with private_text(quality) as handle:
         json.dump(stats, handle, indent=2)
     return stats
 

@@ -1,0 +1,9 @@
+{"engine": "rc2", "rep": 1, "total": 5.498661800999997, "sha256": "aa2f27bdc48a16b84caf85dbbece56a62cbc409cdcfbf55a4160c9db04c60d21"}
+{"engine": "pandas", "rep": 1, "total": 2.7101033860000143, "sha256": "aa2f27bdc48a16b84caf85dbbece56a62cbc409cdcfbf55a4160c9db04c60d21"}
+{"engine": "lazy", "rep": 1, "total": 1.1249463589999777, "sha256": "aa2f27bdc48a16b84caf85dbbece56a62cbc409cdcfbf55a4160c9db04c60d21"}
+{"engine": "pandas", "rep": 2, "total": 2.4828758760000085, "sha256": "aa2f27bdc48a16b84caf85dbbece56a62cbc409cdcfbf55a4160c9db04c60d21"}
+{"engine": "lazy", "rep": 2, "total": 1.0364115350000134, "sha256": "aa2f27bdc48a16b84caf85dbbece56a62cbc409cdcfbf55a4160c9db04c60d21"}
+{"engine": "rc2", "rep": 2, "total": 5.184294616000017, "sha256": "aa2f27bdc48a16b84caf85dbbece56a62cbc409cdcfbf55a4160c9db04c60d21"}
+{"engine": "lazy", "rep": 3, "total": 1.2356843180000112, "sha256": "aa2f27bdc48a16b84caf85dbbece56a62cbc409cdcfbf55a4160c9db04c60d21"}
+{"engine": "rc2", "rep": 3, "total": 5.963929085999979, "sha256": "aa2f27bdc48a16b84caf85dbbece56a62cbc409cdcfbf55a4160c9db04c60d21"}
+{"engine": "pandas", "rep": 3, "total": 2.3268805670000177, "sha256": "aa2f27bdc48a16b84caf85dbbece56a62cbc409cdcfbf55a4160c9db04c60d21"}

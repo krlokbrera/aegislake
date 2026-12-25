@@ -7,7 +7,8 @@ import hmac
 import json
 from pathlib import Path
 
-from aegislake.contracts import canonical_event
+from aegislake.lake import private_text
+from aegislake.contracts import strict_json, canonical_event
 
 
 def pseudonym(value: str, key: bytes, namespace: str) -> str:
@@ -45,7 +46,9 @@ def entra_event(value: dict, key: bytes) -> dict:
 
 
 def adapt_entra(source: Path, destination: Path, key: bytes) -> int:
-    document = json.loads(source.read_text(encoding="utf-8"))
+    document = strict_json(source.read_text(encoding="utf-8"))
+    if isinstance(document, dict) and document.get("@odata.nextLink"):
+        raise ValueError("incomplete Graph export")
     records = document.get("value") if isinstance(document, dict) else document
     if not isinstance(records, list):
         raise ValueError("expected Graph value array or array of sign-in objects")
@@ -54,7 +57,7 @@ def adapt_entra(source: Path, destination: Path, key: bytes) -> int:
     destination.parent.mkdir(parents=True, exist_ok=True)
     # Exclusive create avoids overwriting a prior export. Validate all events first.
     events = [entra_event(row, key) for row in records]
-    with destination.open("x", encoding="utf-8") as handle:
+    with private_text(destination) as handle:
         for event in events:
             handle.write(json.dumps(event, sort_keys=True) + "\n")
     return len(events)

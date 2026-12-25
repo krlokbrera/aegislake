@@ -42,3 +42,11 @@ This is a documented demo tradeoff. A production design should evaluate private 
 ## Operational review
 
 Before a real-data pilot, review source authorization, identity mapping, cloud policy and blast radius. Keep production data out of GitHub Actions and public reports. The software does not certify compliance with a regulation, framework or organizational policy.
+
+## Local operations release candidates
+
+Run in a private directory on a trusted host, one writer and one source per output root. Restrict local filesystem access and egress to authorized destinations. The CLI uses a private umask on POSIX. Apply equivalent ACLs on Windows. The loopback server has no user authentication and is unsuitable for shared or public hosts. Archived HTML is active content. Never serve a directory supplied by an untrusted party.
+
+For operational batches, the marker covers display files and the gold queue. BI files are mutable projections and SQLite receipts are local state. The reference verifier checks required files, all silver partitions, input identity, package keys and report configuration. These checks detect inconsistent artifacts. An actor able to replace both files and expected hashes can still change them. Preserve an independent trusted copy when integrity matters.
+
+Delivery is opt-in. Test with a private receiver, monitor incomplete channels and require human review. Review the [operations guide](docs/OPERATIONS_ES.md) before upgrading. Keep all secrets, real input data and derived records out of issues, CI and build contexts.

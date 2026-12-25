@@ -1,24 +1,36 @@
 # AegisLake
 
-Dependency maintenance **0.2.1** adds the reviewed pandas 3, DuckDB 2 and PyArrow 26 ranges and
-updates the SHA-pinned GitHub Actions. Historical environment records and the 0.2.0 inspection bundle
-remain unchanged. [Dependabot review and compatibility decisions](docs/DEPENDENCY_REVIEW_ES.md).
+**0.3.0rc3 · MIT · Python 3.11–3.13**
 
-> Verified dashboard release 0.2.0: 61 regression tests pass with 90% measured Python coverage. [Release evidence](https://github.com/krlokbrera/aegislake/actions/runs/41227547021).
+Turn identity events into a triage queue, investigate suspicious sign-ins and send critical findings to a human. AegisLake works locally with closed batches. It includes a reproducible ML benchmark and a separate rules engine that works without labels or model training.
 
-## Private Wazuh lab
+[Escalabilidad y capacidad](docs/ESCALABILIDAD.md) · [Guía de operación e integraciones en español](docs/OPERATIONS_ES.md) · [BI contract](schemas/alert.schema.json) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
-A private Azure lab was deployed on 2 November 2026: Wazuh manager/indexer/dashboard,
-one Ubuntu endpoint, bounded SSH/FIM activity every 48 hours and an independent hourly
-credit guard. The functional drill produced 18 native Wazuh alerts and 10 pseudonymized
-authentication events, all accepted into bronze/silver Parquet. The managed identity
-successfully deallocated both VMs in a live drill; the operator then resumed them.
+## Try the offline demo
 
-These are controlled lab logs. Production detection effectiveness and ML accuracy remain
-unmeasured. The conservative stop allowance includes a EUR 10 reserve, delayed billing
-and retained disks; it does not promise an exact EUR 10 balance.
-[Deployment, access and costs](docs/AZURE_WAZUH_LAB_ES.md) ·
-[Observed functional evidence](docs/LAB_VERIFICATION_2026-11-02.md)
+From the repository root in an isolated Python environment, run
+
+```bash
+python -m pip install .
+aegislake detect --demo --input examples/operations/sample.jsonl --output runs
+aegislake serve --runs runs --port 8767
+```
+
+Open [the local dashboard](http://127.0.0.1:8767/dashboard.html), select **Critical** and expand a finding. The synthetic fixture produces 24 alert windows, including 3 critical. No cloud account is required. The demo blocks external delivery.
+
+| Step | Interface |
+| --- | --- |
+| Collect | Place complete Wazuh SSH, Entra sign-in, Splunk search or canonical exports in a private inbox |
+| Detect | Run `watch` for repeated processing or `detect` for one file. Five failures followed by a later success within the same identity, source, destination and 15-minute window trigger the default critical rule |
+| Investigate | Inspect evidence, ATT&CK hypotheses and delivery receipts. Use `review` to append an analyst decision |
+| Integrate | Read CSV, NDJSON or Parquet from each batch's `bi/`. Opt in to Splunk HEC, Elasticsearch, Sentinel via Azure Monitor, Slack or a private HTTPS webhook |
+| Recover | `dispatch` retries missing deliveries and refreshes BI. Preserve the local receipt database |
+
+**Pilot limits.** Each file must contain complete UTC windows. Delivery requires explicit configuration and supports retries. A successful response only indicates receiver acceptance. Validate with an authorized staging destination before enabling notifications. Production detection quality is unmeasured. Accounts and endpoints are never modified by detection.
+
+## Batch performance
+
+The [scalability study](docs/ESCALABILIDAD.md) covers 45 synthetic batches and 4.75 million events. On a shared Linux host, the low-alert workload processed 480,000 events in a median of 10.20 s with a peak of 880 MiB per process. At 120,000 events, raising the alert count from 1,000 to 20,000 nearly doubled latency. Both the 20,000-alert and 20 MiB dashboard limits apply. See the [reproduction guide](benchmarks/README.md) and [raw measurements](benchmarks/results/scale.jsonl).
 
 ## Interactive SOC dashboards
 
@@ -42,7 +54,7 @@ See the [dashboard guide](docs/DASHBOARDS_ES.md) for data integration, API route
 
 **Identity threat analytics: security data engineering, reproducible machine learning, and human-led investigation.**
 
-A portfolio project by Carlo Alessandro Cabrera. AegisLake turns authentication events into a small security data lake, compares detection methods under an analyst workload budget, and produces an offline investigation dashboard.
+Created by Carlo Alessandro Cabrera. AegisLake turns authentication events into a small security data lake, compares detection methods under an analyst workload budget, and produces an offline investigation dashboard.
 
 > Previous release 0.1.2: 49 tests passed with 91% measured coverage; dependency audit, Bicep build and non-root Docker execution passed. [Execution evidence](https://github.com/krlokbrera/aegislake/actions/runs/41222003014). That historical release preceded the private Wazuh lab documented above.
 
@@ -106,7 +118,12 @@ flowchart TD
     D --> E["Temporal evaluation and model selection"]
     E --> F["Gold alert queue and offline report"]
     F --> G["Analyst review ledger"]
-    F --> H["Private Azure reports"]
+    F --> H["Private Azure reports for synthetic benchmarks"]
+    I["Wazuh, Entra, Splunk or canonical batch"] --> J["Detect or watch"]
+    J --> K["Rule queue and local dashboard"]
+    K --> G
+    K --> L["BI files and optional SIEM delivery"]
+    K --> M["Optional critical notifications"]
 ```
 
 The reference implementation is single-node batch processing. It does not claim streaming delivery guarantees, distributed exactly-once processing, or incident response automation.
@@ -135,7 +152,7 @@ Synthetic-trained references require an explicit `--allow-domain-shift` for new-
 
 ## Outputs
 
-Each completed run contains:
+Benchmark artifacts include the following files. Operational batches use `scoring.json` as a completion marker and export `bi/alerts.*`.
 
 - `bronze/events.jsonl`: original snapshot, kept locally.
 - `silver/event_date=.../events.parquet`: validated partitions.
@@ -151,7 +168,7 @@ Raw telemetry and outputs are ignored by Git. GitHub Actions uploads only synthe
 
 ## Verification evidence and remaining scope
 
-Read [VALIDATION_STATUS.md](docs/VALIDATION_STATUS.md) for observed checks and remaining limits. [A generated synthetic report](examples/demo/report.html), its JSON metrics and manifest are included for inspection. Azure student access and live deployment are pending.
+Read [VALIDATION_STATUS.md](docs/VALIDATION_STATUS.md) for observed checks and remaining limits. [A generated synthetic report](examples/demo/report.html), its JSON metrics and manifest are included for inspection. These are historical records. See the [private Wazuh lab](docs/AZURE_WAZUH_LAB_ES.md) and its [dated verification](docs/LAB_VERIFICATION_2026-11-02.md) for separate evidence. The operations candidate does not change the lab.
 
 ## License
 
