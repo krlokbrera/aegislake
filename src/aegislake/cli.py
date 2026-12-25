@@ -6,9 +6,7 @@ import argparse
 import os
 from pathlib import Path
 
-from aegislake.pipeline import run
 from aegislake.review import record_review
-from aegislake.synthetic import generate
 
 
 def main() -> None:
@@ -62,7 +60,11 @@ def _main() -> None:
     if args.command in {"detect", "dispatch", "watch"}:
         return ops_cli.execute(args, parser)
     if args.command in {"demo", "run"}:
+        from aegislake.pipeline import run
+
         if args.command == "demo":
+            from aegislake.synthetic import generate
+
             source = args.output / "inputs" / f"demo-{args.days}-{args.users}-{args.seed}.jsonl"
             generate(source, days=args.days, users=args.users, seed=args.seed)
         else:
