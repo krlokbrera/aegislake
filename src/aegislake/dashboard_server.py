@@ -6,6 +6,7 @@ import hashlib
 import html
 import json
 import re
+import sqlite3
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
@@ -100,7 +101,17 @@ def create_server(root: Path, port: int = 8767) -> ThreadingHTTPServer:
             if match and selected:
                 try:
                     data = read_snapshot(selected["path"] / "dashboard.json")
-                except (OSError, ValueError):
+                    from aegislake.delivery import decisions, notices
+
+                    reviews = decisions(selected["path"])
+                    receipt = notices(selected["path"], data["run"]["run_id"])
+                    for row in data["alerts"]:
+                        if row["alert_id"] in receipt:
+                            row["notice"] = receipt[row["alert_id"]]
+                        decision = reviews.get(row["alert_id"], "pending")
+                        if decision in {"pending", "true_positive", "false_positive", "needs_context"}:
+                            row["decision"] = decision
+                except (OSError, ValueError, sqlite3.Error):
                     self.error_json(404, "dashboard batch unavailable")
                     return
                 self.respond(200, json.dumps(data, allow_nan=False).encode())

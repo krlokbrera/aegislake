@@ -5,3 +5,7 @@ data
 runs
 __pycache__
 .pytest_cache
+inbox/
+.processed/
+*.partial/
+*.sqlite*

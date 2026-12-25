@@ -41,6 +41,8 @@ def score(reference: Path, source: Path, destination: Path, *, allow_domain_shif
         raise ValueError("synthetic-trained reference requires explicit --allow-domain-shift for new data")
     destination.mkdir(parents=True, exist_ok=False)
     events, quality = ingest(source, destination)
+    if events.label.notna().any() or events.event_id.str.startswith("sample-").any():
+        raise ValueError("future scoring requires unlabeled non-demo data")
     test = pd.read_parquet(reference / "gold" / "test_features.parquet")
     if events["timestamp"].min() < test["window_end"].max():
         raise ValueError("new scoring data must start after the reference test period ends")
@@ -66,11 +68,21 @@ def score(reference: Path, source: Path, destination: Path, *, allow_domain_shif
             })
     (destination / "gold").mkdir()
     features.to_parquet(destination / "gold" / "scored_features.parquet", index=False)
+    from aegislake.operations import finish_batch, signals
+
+    # Apply independent policy to all windows. Keep ML ranks for overlapping findings.
+    findings = signals(events)
+    for alert in alerts:
+        match = findings.pop(alert["alert_id"], None)
+        if match:
+            alert.update(severity=match["severity"], rule_id=match["rule_id"])
+            alert["reasons"] = match["reasons"] + alert["reasons"]
+    alerts.extend(findings.values())
     write_json(destination / "gold" / "alerts.json", alerts)
-    from aegislake.report import render_report
+    input_hash = file_sha256(destination / "bronze/events.jsonl")
 
     scoring_report = {
-        "run_id": "score-" + hashlib.sha256((manifest["run_id"] + file_sha256(source)).encode()).hexdigest()[:20],
+        "run_id": "score-" + hashlib.sha256((manifest["run_id"] + input_hash).encode()).hexdigest()[:20],
         "champion": champion,
         "capacity": report["capacity"], "test": {}, "quality": quality,
         "config": {"synthetic": False},
@@ -80,10 +92,10 @@ def score(reference: Path, source: Path, destination: Path, *, allow_domain_shif
         "split_boundaries": {"test_first_window": features["window_start"].min().isoformat(),
                              "test_last_window_end": features["window_end"].max().isoformat()},
     }
-    render_report(destination, scoring_report, alerts, kind="scoring")
+    scoring_report["operational"] = True
     # The local explorer discovers scoring batches only after this completion marker exists.
-    write_json(destination / "scoring.json", {
-        "reference_run_id": manifest["run_id"], "input_sha256": file_sha256(source),
+    finish_batch(destination, scoring_report, alerts, {
+        "reference_run_id": manifest["run_id"], "input_sha256": input_hash,
         "alerts": len(alerts), "windows": len(features), "quality": quality,
         "warning": "Experimental offline scoring. Domain shift requires separate validation.",
         "metrics": None, "synthetic_reference": manifest["config"]["synthetic"],

@@ -63,7 +63,7 @@ def ingest(source: Path, run_dir: Path) -> tuple[pd.DataFrame, dict]:
     if not rows:
         raise ValueError("no valid events")
     frame = pd.DataFrame(rows)
-    frame["timestamp"] = pd.to_datetime(frame["timestamp"], utc=True)
+    frame["timestamp"] = pd.to_datetime(frame["timestamp"], utc=True, format="ISO8601")
     frame = frame.sort_values(["timestamp", "event_id"]).reset_index(drop=True)
     silver = run_dir / "silver"
     silver.mkdir()

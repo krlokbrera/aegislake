@@ -25,3 +25,7 @@ runs/
 *.tfstate*
 .azure/
 infra/main.json
+inbox/
+.processed/
+*.partial/
+*.sqlite*
