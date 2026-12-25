@@ -139,7 +139,8 @@ SCRIPT = r"""
       if(!a || typeof a.alert_id!=='string' || !a.alert_id.trim() || a.alert_id.length>512 || seen.has(a.alert_id) || typeof a.user!=='string' || !a.user.trim() || a.user.length>512 || typeof a.score!=='number' || !Number.isFinite(a.score) || a.score<0 || a.score>1 || typeof a.window_start!=='string' || !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(a.window_start) || !Number.isFinite(Date.parse(a.window_start)) || !Array.isArray(a.attack_hypotheses) || a.attack_hypotheses.length>64 || a.attack_hypotheses.some(t=>typeof t!=='string'||t.length>128) || !Array.isArray(a.reasons) || a.reasons.length>100 || a.reasons.some(r=>typeof r!=='string'||r.length>4096)) throw Error('Invalid or duplicate alert record. Current dashboard has been preserved.');
       a.severity ??= 'review';
       a.rule_id ??= 'MODEL';
-      if(!['critical','high','medium','review'].includes(a.severity)||typeof a.rule_id!=='string')throw Error('Invalid priority.');
+      const rule={critical:'AUTH-01',high:'AUTH-02',medium:'AUTH-03',review:'MODEL'};
+      if(typeof a.severity!=='string'||!Object.hasOwn(rule,a.severity)||a.rule_id!==rule[a.severity])throw Error('Invalid priority.');
       if(a.decision!=null&&!['pending','needs_context','true_positive','false_positive'].includes(a.decision))throw Error('Invalid review decision.');
       seen.add(a.alert_id);a.window_start=new Date(a.window_start).toISOString();
     });

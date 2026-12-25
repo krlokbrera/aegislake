@@ -1,6 +1,6 @@
 # AegisLake
 
-**0.3.0rc1 · MIT · Python 3.11–3.13**
+**0.3.0rc2 · MIT · Python 3.11–3.13**
 
 Turn identity events into a triage queue, investigate suspicious sign-ins and send critical findings to a human. AegisLake works locally with closed batches. It includes a reproducible ML benchmark and a separate rules engine that works without labels or model training.
 

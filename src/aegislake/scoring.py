@@ -11,6 +11,7 @@ from pathlib import Path
 import pandas as pd
 
 from aegislake import __version__
+from aegislake.contracts import strict_json
 from aegislake.evaluation import queue_mask
 from aegislake.features import build_features
 from aegislake.lake import file_sha256, ingest, write_json
@@ -18,16 +19,56 @@ from aegislake.models import Models, explain
 from aegislake.review import alert_id
 
 
+REQUIRED_ARTIFACTS = {
+    "report.html", "report.json", "dashboard.html", "dashboard.json", "mitre.html",
+    "quality.json", "quarantine/rejected.json", "attack-mapping.json", "dettect-techniques.yaml",
+    "gold/alerts.json", "bronze/events.jsonl", "gold/test_features.parquet",
+    "gold/train_features.parquet", "gold/validation_features.parquet",
+}
+REFERENCE_PACKAGES = {"duckdb", "numpy", "pandas", "pyarrow", "scikit-learn"}
+
+
 def verify_run(run_dir: Path) -> dict:
-    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
-    if manifest["config"]["version"] != __version__:
+    marker = run_dir / "manifest.json"
+    if run_dir.is_symlink() or marker.is_symlink() or run_dir.name.endswith(".partial"):
+        raise ValueError("invalid reference")
+    manifest = strict_json(marker.read_bytes())
+    config = manifest["config"]
+    if config["version"] != __version__:
         raise ValueError("reference code version differs")
-    for relative, digest in manifest["artifacts"].items():
-        path = (run_dir / relative).resolve()
-        if not path.is_relative_to(run_dir.resolve()) or path.is_symlink():
+    artifacts = manifest["artifacts"]
+    if not REQUIRED_ARTIFACTS.issubset(artifacts) or set(manifest["packages"]) != REFERENCE_PACKAGES:
+        raise ValueError("incomplete reference")
+    for relative, digest in artifacts.items():
+        name = Path(relative)
+        if not name.parts or name.anchor or ".." in name.parts or name.as_posix() != relative:
             raise ValueError("invalid manifest path")
-        if file_sha256(path) != digest:
+        path = run_dir
+        for part in name.parts:
+            path = path / part
+            if path.is_symlink():
+                raise ValueError("invalid manifest path")
+        if not path.is_file() or file_sha256(path) != digest:
             raise ValueError("reference integrity check failed")
+    silver = run_dir / "silver"
+    if silver.is_symlink() or not silver.is_dir():
+        raise ValueError("invalid silver directory")
+    observed = set()
+    for path in silver.rglob("*"):
+        if path.is_symlink():
+            raise ValueError("invalid silver path")
+        if not path.is_dir():
+            observed.add(path.relative_to(run_dir).as_posix())
+    expected = {key for key in artifacts if key.startswith("silver/")}
+    if not observed or observed != expected:
+        raise ValueError("unverified silver data")
+    report = strict_json((run_dir / "report.json").read_bytes())
+    if report["config"] != config or type(config["synthetic"]) is not bool:
+        raise ValueError("reference provenance mismatch; only synthetic demonstrations may be published")
+    digest = artifacts["bronze/events.jsonl"]
+    run_id = hashlib.sha256((digest + json.dumps(config, sort_keys=True)).encode()).hexdigest()[:20]
+    if manifest["run_id"] != run_id or report["run_id"] != run_id or manifest["input_sha256"] != digest:
+        raise ValueError("inconsistent reference identity")
     return manifest
 
 
@@ -39,7 +80,7 @@ def score(reference: Path, source: Path, destination: Path, *, allow_domain_shif
     report = json.loads((reference / "report.json").read_text(encoding="utf-8"))
     if manifest["config"]["synthetic"] and not allow_domain_shift:
         raise ValueError("synthetic-trained reference requires explicit --allow-domain-shift for new data")
-    destination.mkdir(parents=True, exist_ok=False)
+    destination.mkdir(mode=0o700, parents=True, exist_ok=False)
     events, quality = ingest(source, destination)
     if events.label.notna().any() or events.event_id.str.startswith("sample-").any():
         raise ValueError("future scoring requires unlabeled non-demo data")
@@ -85,7 +126,7 @@ def score(reference: Path, source: Path, destination: Path, *, allow_domain_shif
         "run_id": "score-" + hashlib.sha256((manifest["run_id"] + input_hash).encode()).hexdigest()[:20],
         "champion": champion,
         "capacity": report["capacity"], "test": {}, "quality": quality,
-        "config": {"synthetic": False},
+        "config": {"synthetic": False, "version": __version__},
         "data_notice": ("UNLABELED SCORING BATCH. Effectiveness is unmeasured. "
                         + ("Synthetic-trained reference; domain shift was explicitly allowed."
                            if manifest["config"]["synthetic"] else "Reference collection scope requires review.")),

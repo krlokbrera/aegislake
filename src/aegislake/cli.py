@@ -12,6 +12,14 @@ from aegislake.synthetic import generate
 
 
 def main() -> None:
+    previous = os.umask(0o077)
+    try:
+        _main()
+    finally:
+        os.umask(previous)
+
+
+def _main() -> None:
     parser = argparse.ArgumentParser(prog="aegislake")
     commands = parser.add_subparsers(dest="command", required=True)
     demo = commands.add_parser("demo", help="Generate synthetic data and run the benchmark")

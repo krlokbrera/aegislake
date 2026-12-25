@@ -8,7 +8,7 @@ import pandas as pd
 
 from aegislake import __version__
 from aegislake.adapters import adapt_entra, pseudonym
-from aegislake.contracts import canonical_event
+from aegislake.contracts import strict_json, canonical_event
 from aegislake.dashboard import read_snapshot
 from aegislake.lake import file_sha256, ingest, write_json
 from aegislake.report import render_report
@@ -20,7 +20,7 @@ def adapt_splunk(source, destination, key):
     """One JSON result per line, with explicit aliases from the saved search."""
     with source.open(encoding="utf-8") as incoming, destination.open("x", encoding="utf-8") as output:
         for line in incoming:
-            item = json.loads(line)
+            item = strict_json(line)
             row = item.get("result", item)
             if row["action"] not in ("success", "failure"):
                 raise ValueError("unrecognized action")
@@ -95,16 +95,22 @@ def signals(events, minimum=5):
     return result
 
 
-def detect(source: Path, output: Path, *, format="canonical", key=b"", minimum=5, demo=False):
-    settings = dict(version=__version__, format=format, minimum=minimum, synthetic=demo)
+def batch_identity(digest, format, minimum, demo, key):
+    settings = {"version": __version__, "format": format, "minimum": minimum, "synthetic": demo}
     if format != "canonical" and len(key) < 32:
         raise ValueError("adapter key required")
-    digest = file_sha256(source)
     if format != "canonical":
         # Key rotation must not reuse a snapshot from a previous identity namespace.
         settings["namespace"] = pseudonym(digest, key, "batch")
     token = hashlib.sha256((digest + json.dumps(settings, sort_keys=True)).encode()).hexdigest()[:20]
-    name = "ops-" + token
+    return "ops-" + token, settings
+
+
+def detect(source: Path, output: Path, *, format="canonical", key=b"", minimum=5, demo=False):
+    if source.is_symlink() or not source.is_file() or output.is_symlink():
+        raise ValueError("invalid input or output path")
+    digest = file_sha256(source)
+    name, settings = batch_identity(digest, format, minimum, demo, key)
     final = output / name
     pending = output / (name + ".partial")
     if final.exists():
@@ -178,12 +184,25 @@ def detect(source: Path, output: Path, *, format="canonical", key=b"", minimum=5
     return final
 
 
+DISPLAY_FILES = (
+    "report.html",
+    "mitre.html",
+    "attack-mapping.json",
+    "dettect-techniques.yaml",
+    "dashboard.html",
+    "dashboard.json",
+    "report.json",
+)
+
+
 def finish_batch(directory, report, alerts, marker):
+    report = dict(report, synthetic_reference=marker["synthetic_reference"])
     render_report(directory, report, alerts, kind="scoring")
     marker = dict(
         marker,
         run_id=report["run_id"],
         dashboard_sha256=file_sha256(directory / "dashboard.json"),
+        artifacts={name: file_sha256(directory / name) for name in DISPLAY_FILES},
         alerts_sha256=file_sha256(directory / "gold/alerts.json"),
     )
     from aegislake.delivery import export_bi
@@ -198,9 +217,26 @@ def verify_batch(directory):
     for name in ("scoring.json", "dashboard.json", "gold", "gold/alerts.json"):
         if (directory / name).is_symlink():
             raise ValueError("invalid path")
-    meta = json.loads((directory / "scoring.json").read_text())
+    if not (directory / "scoring.json").is_file() or not (directory / "gold/alerts.json").is_file():
+        raise ValueError("incomplete batch")
+    meta = strict_json((directory / "scoring.json").read_bytes())
+    if not isinstance(meta, dict) or not isinstance(meta.get("artifacts"), dict):
+        raise ValueError("unverified batch format")
+    hashes = meta["artifacts"]
+    for name in DISPLAY_FILES:
+        artifact = directory / name
+        if artifact.is_symlink() or not artifact.is_file() or hashes.get(name) != file_sha256(artifact):
+            raise ValueError("batch integrity check failed")
+    report = strict_json((directory / "report.json").read_bytes())
+    if (
+        type(meta.get("synthetic_reference")) is not bool
+        or report.get("synthetic_reference") is not meta["synthetic_reference"]
+        or report["run_id"] != meta["run_id"]
+        or report["quality"] != meta["quality"]
+    ):
+        raise ValueError("batch provenance mismatch")
     path = directory / "dashboard.json"
-    if meta["dashboard_sha256"] != file_sha256(path) or meta["alerts_sha256"] != file_sha256(
+    if meta["dashboard_sha256"] != hashes["dashboard.json"] or meta["alerts_sha256"] != file_sha256(
         directory / "gold/alerts.json"
     ):
         raise ValueError("batch integrity check failed")

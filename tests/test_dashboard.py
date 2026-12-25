@@ -9,7 +9,16 @@ from http.client import HTTPConnection
 from pathlib import Path
 
 from aegislake.dashboard import dashboard_page, normalize_alerts, read_snapshot, snapshot, write_dashboard
+from aegislake.lake import file_sha256
 from aegislake.dashboard_server import catalog, create_server, navigation
+
+
+def mark_evaluation(directory):
+    data = read_snapshot(directory / "dashboard.json")
+    hashes = {p.name: file_sha256(p) for p in directory.iterdir() if p.is_file()}
+    (directory / "manifest.json").write_text(json.dumps({
+        "run_id": data["run"]["run_id"], "artifacts": hashes,
+    }))
 
 
 class DashboardTests(unittest.TestCase):
@@ -85,7 +94,7 @@ class DashboardTests(unittest.TestCase):
             directory.mkdir()
             write_dashboard(directory, self.report, self.alerts)
             if name != "pending":
-                (directory / "manifest.json").write_text("{}")
+                mark_evaluation(directory)
         (self.root / "bad/dashboard.json").write_text("broken")
         entries = catalog(self.root)
         self.assertEqual(len(entries), 1)
@@ -105,8 +114,8 @@ class DashboardHTTPTests(unittest.TestCase):
         directory = self.root / "batch"
         directory.mkdir()
         write_dashboard(directory, self.report, self.alerts)
-        (directory / "manifest.json").write_text("{}")
         (directory / "report.html").write_text('<a href="mitre.html#T1078">Map</a>')
+        mark_evaluation(directory)
         self.server = create_server(self.root, 0)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -130,6 +139,7 @@ class DashboardHTTPTests(unittest.TestCase):
         status, headers, body = self.request("/api/runs")
         self.assertEqual(status, 200)
         self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertEqual(headers["Cross-Origin-Resource-Policy"], "same-origin")
         entry = json.loads(body)["runs"][0]
         self.assertNotIn("path", entry)
         status, _, body = self.request(f'/api/runs/{entry["key"]}/dashboard')
@@ -139,6 +149,11 @@ class DashboardHTTPTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(('?run=' + entry["key"] + '#T1078').encode(), body)
 
+    def test_modified_overview_is_not_served(self):
+        entry = json.loads(self.request("/api/runs")[2])["runs"][0]
+        (self.root / "batch/report.html").write_text("unexpected content")
+        self.assertEqual(self.request("/report.html?run=" + entry["key"])[0], 404)
+
     def test_completed_new_batch_is_discovered_without_restart(self):
         before = json.loads(self.request("/api/runs")[2])["runs"]
         directory = self.root / "second"
@@ -146,6 +161,9 @@ class DashboardHTTPTests(unittest.TestCase):
         write_dashboard(directory, {**self.report, "run_id": "new-batch"}, [])
         self.assertEqual(len(json.loads(self.request("/api/runs")[2])["runs"]), len(before))
         (directory / "scoring.json").write_text("{}")
+        self.assertEqual(len(json.loads(self.request("/api/runs")[2])["runs"]), len(before))
+        (directory / "scoring.json").unlink()
+        mark_evaluation(directory)
         self.assertEqual(len(json.loads(self.request("/api/runs")[2])["runs"]), len(before) + 1)
 
     def test_traversal_private_files_unknown_runs_and_foreign_origins_are_rejected(self):

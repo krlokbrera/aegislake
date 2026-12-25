@@ -1,4 +1,4 @@
-# AegisLake 0.3.0rc1 · De los eventos a la revisión humana
+# AegisLake 0.3.0rc2 · De los eventos a la revisión humana
 
 Esta candidata con licencia MIT procesa lotes locales de autenticación. Permite probar el flujo sin cuenta de nube, permisos nuevos ni destinos de pago. La interfaz está en inglés. El piloto requiere validar los conectores con los receptores elegidos y calibrar las reglas sobre datos autorizados.
 
@@ -85,13 +85,21 @@ Busca el ID recibido en el lote correspondiente. Confirma la sesión con el prop
 aegislake review --run runs/LOTE --alert-id ID --reviewer turno-a --decision needs_context
 ```
 
-Opciones de decisión: `needs_context`, `true_positive` o `false_positive`. La última decisión se refleja en BI y en el panel local. Los envíos aceptados conservan su contenido original. La aplicación no revoca sesiones ni bloquea cuentas. El filtro **Critical · check delivery** muestra críticas sin recibo satisfactorio en ese lote, incluidas las que operan sin destino. La recepción técnica y la atención humana son pasos independientes.
+Puedes elegir entre `needs_context`, `true_positive` o `false_positive`. La última decisión se refleja en BI y en el panel local. Los envíos aceptados conservan su contenido original. La aplicación no revoca sesiones ni bloquea cuentas. El filtro **Critical · check delivery** muestra críticas sin recibo satisfactorio en ese lote, incluidas las que operan sin destino. La recepción técnica y la atención humana son pasos independientes.
 
 - Se priorizan los canales humanos. Cada solicitud tiene un tiempo de espera de 8 segundos por operación de red. Ante errores de transporte, 429 o 5xx se realizan hasta tres intentos con pausas de uno y dos segundos. Se rechazan redirecciones.
 - Conserva `delivery.sqlite`, `reviews.sqlite` y `.processed/`. El registro de entregas distingue destino, URL, alerta, regla y gravedad. Un cambio de URL puede repetir envíos. El receptor debe deduplicar por `Idempotency-Key` cuando sea posible. Una respuesta perdida puede causar duplicados.
 - Supervisa la salida JSON, en especial `failed_batches`, `failed`, `invalid_targets` y `quality.rejected`. Las órdenes puntuales devuelven un código distinto de cero ante fallos de entrega. El proceso continuo vuelve a intentar lotes pendientes en el siguiente barrido. Asegura una alarma independiente para caídas del proceso o falta de datos.
 - Una carpeta `.partial` queda fuera del catálogo. Presérvala y diagnostica la entrada antes de reintentar en un espacio limpio sin envíos. El comando `dispatch` sin `--send` regenera BI de un lote completo. Las huellas detectan alteraciones accidentales y requieren un directorio de confianza.
 - Archiva las entradas procesadas mediante la política privada del operador. El servicio no borra archivos. Usa almacenamiento cifrado, permisos restrictivos y copias protegidas. El procesamiento es local y en memoria. Cada panel admite hasta 20 000 alertas y 20 MiB de JSON.
+
+## Actualizar desde la primera candidata
+
+Conserva la instalación anterior y sus archivos privados. Usa una bandeja vacía y una raíz separada para la nueva versión. No vuelvas a colocar los lotes históricos en una bandeja con envíos habilitados. La segunda candidata verifica las huellas de los informes y la procedencia de la referencia. Los lotes operativos anteriores carecen de estas comprobaciones y requieren su lector original. No edites sus marcadores. Las referencias de evaluación para `score` deben coincidir en versión y dependencias.
+
+Si se interrumpe una entrega, el panel muestra `partial` cuando alguno de los canales de operador aceptó el mensaje y otro sigue sin confirmar. `failed` indica que ningún canal solicitado consta como aceptado. Revisa los destinos y reintenta con `dispatch`. Un envío sin respuesta puede haber llegado al receptor. Comprueba el identificador de alerta antes de escalar otra vez.
+
+Si falta un lote ya registrado, cambió su contenido verificado o su recibo está incompleto, `watch` registra un fallo y evita repetir la entrega. Restaura la copia privada correcta. Las huellas cubren los informes, el panel y la cola operativa. Los archivos BI son derivados regenerables y los registros SQLite son mutables. El directorio, los marcadores y el proceso escritor deben ser de confianza.
 
 ## Conectar BI
 

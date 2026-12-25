@@ -14,6 +14,8 @@ from urllib.parse import urlsplit
 
 import pandas as pd
 
+from aegislake.contracts import strict_json
+
 
 FIELDS = [
     "schema_version",
@@ -58,20 +60,20 @@ def project(directory, initial=None):
         if decision not in {"pending", "true_positive", "false_positive", "needs_context"}:
             raise ValueError("invalid review")
         rows.append(
-            dict(
-                schema_version="1",
-                run_id=meta["run_id"],
-                alert_id=key,
-                window_utc=alert["window_start"],
-                severity=alert["severity"],
-                rule_id=alert["rule_id"],
-                score=alert["score"],
-                techniques="|".join(
+            {
+                "schema_version": "1",
+                "run_id": meta["run_id"],
+                "alert_id": key,
+                "window_utc": alert["window_start"],
+                "severity": alert["severity"],
+                "rule_id": alert["rule_id"],
+                "score": alert["score"],
+                "techniques": "|".join(
                     t for t in alert["attack_hypotheses"] if re.fullmatch(r"T\d{4}(?:\.\d{3})?", t)
                 ),
-                synthetic_reference=meta["synthetic_reference"] is not False,
-                decision=decision,
-            )
+                "synthetic_reference": meta["synthetic_reference"] is not False,
+                "decision": decision,
+            }
         )
     return rows, meta
 
@@ -154,18 +156,25 @@ def send(target, settings, row, delivery_id):
     with closing(http.client.HTTPSConnection(url.hostname, url.port, timeout=8)) as client:
         client.request(method, path, json.dumps(body).encode(), headers)
         response = client.getresponse()
-        payload = response.read(65536)
+        payload = response.read(65537)
         if response.status == 429 or response.status >= 500:
             return "retry"
-        if not 200 <= response.status < 300:
+        if len(payload) > 65536 or not 200 <= response.status < 300:
             return "failed"
         if target == "splunk":
-            code = json.loads(payload).get("code")
+            answer = strict_json(payload)
+            if not isinstance(answer, dict):
+                return "failed"
+            code = answer.get("code")
             if type(code) is not int or code != 0:
                 return "failed"
         if target == "slack" and payload.strip() != b"ok":
             return "failed"
         return "accepted"
+
+
+def requires_notice(row):
+    return row["severity"] == "critical" and row["decision"] != "false_positive"
 
 
 def deliver(directory, targets):
@@ -176,22 +185,52 @@ def deliver(directory, targets):
         raise ValueError("invalid delivery database")
     stats = {"accepted": 0, "failed": 0, "skipped": 0}
     # One state database per source/tenant root. Never store secrets, URLs or response text.
+    (directory.parent / "delivery.sqlite").touch(mode=0o600, exist_ok=True)
     with closing(sqlite3.connect(directory.parent / "delivery.sqlite", timeout=40)) as db:
         db.execute(
             "CREATE TABLE IF NOT EXISTS sent (id TEXT PRIMARY KEY, target TEXT, "
             "status TEXT, attempts INTEGER, updated TEXT, alert TEXT, batch TEXT)"
         )
+        # A delivery may satisfy several batches. Track each requested channel independently.
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS routes (batch TEXT, alert TEXT, target TEXT, delivery_id TEXT, "
+            "PRIMARY KEY (batch, alert, target))"
+        )
+        plan = {}
         for target in sorted(set(targets), key=lambda t: (t not in ("operator", "slack"), t)):
             try:
                 settings = config(target)
             except ValueError:
                 stats.setdefault("invalid_targets", []).append(target)
+                settings = None
+            fingerprint = hashlib.sha256(settings[0].geturl().encode()).hexdigest() if settings else None
+            plan[target] = (settings, fingerprint)
+
+        # Commit the whole human notification plan before the first network request.
+        # An interrupted fan-out must never appear fully acknowledged.
+        with db:
+            for target, (_, fingerprint) in plan.items():
+                if target not in {"operator", "slack"}:
+                    continue
+                db.executemany(
+                    "INSERT INTO routes VALUES (?,?,?,?) ON CONFLICT(batch,alert,target) "
+                    "DO UPDATE SET delivery_id=excluded.delivery_id",
+                    (
+                        (
+                            row["run_id"],
+                            row["alert_id"],
+                            target,
+                            delivery_key(target, fingerprint, row) if fingerprint else None,
+                        )
+                        for row in rows
+                        if requires_notice(row)
+                    ),
+                )
+        for target, (settings, fingerprint) in plan.items():
+            if settings is None:
                 continue
-            fingerprint = hashlib.sha256(settings[0].geturl().encode()).hexdigest()
             for row in rows:
-                if target in {"operator", "slack"} and (
-                    row["severity"] != "critical" or row["decision"] == "false_positive"
-                ):
+                if target in {"operator", "slack"} and not requires_notice(row):
                     continue
                 key = delivery_key(target, fingerprint, row)
                 with db:
@@ -232,10 +271,14 @@ def notices(directory, run_id):
     if not path.is_file():
         return {}
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-        return dict(
-            db.execute(
-                "SELECT alert, CASE WHEN min(status)=max(status) THEN min(status) ELSE 'partial' END "
-                "FROM sent WHERE batch=? AND target IN ('operator','slack') GROUP BY alert",
-                (run_id,),
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='routes'").fetchone():
+            return dict(
+                db.execute(
+                    "SELECT r.alert, CASE WHEN count(*)=sum(s.status IS 'accepted') THEN 'accepted' "
+                    "WHEN sum(s.status IS 'accepted')>0 THEN 'partial' ELSE 'failed' END "
+                    "FROM routes r LEFT JOIN sent s ON r.delivery_id=s.id WHERE r.batch=? GROUP BY r.alert",
+                    (run_id,),
+                )
             )
-        )
+        # Legacy ledgers have no record of misconfigured channels.
+        return {}

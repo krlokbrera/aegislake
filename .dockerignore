@@ -1,11 +1,8 @@
-.git
-.venv
-.env*
-data
-runs
-__pycache__
-.pytest_cache
-inbox/
-.processed/
-*.partial/
-*.sqlite*
+# Allow only the wheel build inputs into the Docker build context.
+**
+!pyproject.toml
+!README.md
+!LICENSE
+!src/
+!src/aegislake/
+!src/aegislake/*.py

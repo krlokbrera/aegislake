@@ -110,7 +110,9 @@ def write_dashboard(run_dir: Path, report: dict, alerts: list[dict], *, kind: st
 def read_snapshot(path: Path) -> dict:
     if path.stat().st_size > MAX_BYTES:
         raise ValueError("dashboard file exceeds 20 MiB")
-    data = json.loads(path.read_text(encoding="utf-8"))
+    from aegislake.contracts import strict_json
+
+    data = strict_json(path.read_bytes())
     if not isinstance(data, dict) or data.get("schema") != SCHEMA or not isinstance(data.get("run"), dict):
         raise ValueError("unsupported dashboard schema")
     run = data["run"]

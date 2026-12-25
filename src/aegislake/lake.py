@@ -5,11 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import tempfile
 from pathlib import Path
 
 import pandas as pd
 
-from aegislake.contracts import canonical_event, content_digest
+from aegislake.contracts import strict_json, canonical_event, content_digest
 
 
 def file_sha256(path: Path) -> str:
@@ -20,11 +21,21 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def private_text(path: Path):
+    """Create one private file without following or overwriting an existing path."""
+    descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    return os.fdopen(descriptor, "w", encoding="utf-8")
+
+
 def write_json(path: Path, value: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(value, indent=2, sort_keys=True, allow_nan=False), encoding="utf-8")
-    os.replace(temporary, path)
+    descriptor, temporary = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(value, handle, indent=2, sort_keys=True, allow_nan=False)
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
 
 
 def ingest(source: Path, run_dir: Path) -> tuple[pd.DataFrame, dict]:
@@ -44,7 +55,7 @@ def ingest(source: Path, run_dir: Path) -> tuple[pd.DataFrame, dict]:
         for line_number, line in enumerate(handle, start=1):
             quality["input_lines"] += 1
             try:
-                event = canonical_event(json.loads(line))
+                event = canonical_event(strict_json(line))
                 fingerprint = content_digest(event)
                 if event["event_id"] in seen:
                     if seen[event["event_id"]] == fingerprint:
@@ -71,5 +82,6 @@ def ingest(source: Path, run_dir: Path) -> tuple[pd.DataFrame, dict]:
         folder = silver / f"event_date={date}"
         folder.mkdir()
         partition.to_parquet(folder / "events.parquet", index=False)
-    assert sum(quality[key] for key in ("accepted", "duplicates", "rejected")) == quality["input_lines"]
+    if sum(quality[key] for key in ("accepted", "duplicates", "rejected")) != quality["input_lines"]:
+        raise ValueError("input disposition mismatch")
     return frame, quality
